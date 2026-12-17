@@ -47,6 +47,8 @@ export interface DatosInforme {
   stock: { n: number; puesto: number; visitas_tipicas: number } | null;
   youtube: { views_acumuladas: number; views_periodo: number | null } | null;
   portales: string[];
+  /** Visitas a la agencia del período que aprobó el consignatario (17/12). null = no hay o no se aprobó ninguna. */
+  visitas: { vinieron: number; probaron: number; objeciones: { nombre: string; veces: number }[] } | null;
 }
 
 export interface Informe {
@@ -159,6 +161,7 @@ export function leerDatos(v: unknown): { datos: DatosInforme } | { falta: string
     segmento,
     stock,
     youtube,
+    visitas: leerVisitas(v.visitas),
     portales: (Array.isArray(v.portales) ? v.portales : [])
       .map((p) => (esObj(p) ? texto(p.nombre, 60) : undefined))
       .filter((p): p is string => !!p),
@@ -177,4 +180,16 @@ export function leerResultado(v: unknown): ResultadoInforme {
 /** El resumen que ve el cliente (null si vacío). */
 export function leerResumen(v: unknown): string | null {
   return typeof v === "string" && v.trim() ? v.trim().slice(0, 4000) : null;
+}
+
+/** Las visitas aprobadas: sólo números y nombres de objeción (nada escrito por el vendedor). */
+function leerVisitas(v: unknown): DatosInforme["visitas"] {
+  if (!esObj(v)) return null;
+  const vinieron = num(v.vinieron);
+  if (vinieron === undefined || vinieron < 1) return null;
+  const objeciones = (Array.isArray(v.objeciones) ? v.objeciones : [])
+    .filter(esObj)
+    .map((o) => ({ nombre: texto(o.nombre, 60), veces: num(o.veces) }))
+    .filter((o): o is { nombre: string; veces: number } => !!o.nombre && o.veces !== undefined && o.veces > 0);
+  return { vinieron, probaron: Math.min(num(v.probaron) ?? 0, vinieron), objeciones };
 }
