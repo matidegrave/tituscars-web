@@ -302,6 +302,35 @@ function Posicion({ d }: { d: DatosInforme }) {
   );
 }
 
+/** Visitas a la agencia (17/12): sólo las que aprobó el consignatario. */
+function Visitas({ d }: { d: DatosInforme }) {
+  const v = d.visitas;
+  if (!v) return null;
+  const personas = v.vinieron === 1 ? "persona vino" : "personas vinieron";
+  const probo = v.probaron === 0 ? "" : v.probaron === 1 ? " y 1 lo probó" : ` y ${entero.format(v.probaron)} lo probaron`;
+  return (
+    <div className={s.card} data-testid="visitas">
+      <h2>Quién lo vino a ver</h2>
+      <p className={s.sub}>
+        En el período, <b>{entero.format(v.vinieron)} {personas}</b> a verlo a la agencia{probo}.
+      </p>
+      {v.objeciones.length > 0 && (
+        <>
+          <p className={s.sub} style={{ marginTop: 10 }}>Lo que comentaron:</p>
+          <div className={s.ports}>
+            {v.objeciones.map((o) => (
+              <div key={o.nombre} className={s.port}>
+                {o.nombre}
+                {o.veces > 1 ? ` (${entero.format(o.veces)})` : ""}
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 function Portales({ d }: { d: DatosInforme }) {
   if (d.portales.length === 0) return null;
   return (
@@ -330,6 +359,7 @@ export function InformeVista({ datos: d, resumen }: Informe) {
         <Numeros d={d} />
         <DiaPorDia d={d} />
         <Origen d={d} />
+        <Visitas d={d} />
         <Posicion d={d} />
         <Portales d={d} />
         <div className={s.ft}>
