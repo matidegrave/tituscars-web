@@ -58,6 +58,9 @@ const fichas = (page) =>
     [...new Set(as.map((a) => a.getAttribute("href")))].slice(0, 6).join(",")
   );
 
+/** Qué se busca: una marca con stock de sobra (era "focus" y se vendieron todos). */
+const BUSCADO = "fiat";
+
 for (const [nombreNav, nav] of Object.entries(NAVEGADORES)) {
   for (const [nombre, cookies] of Object.entries(ESCENARIOS)) {
     test(`/autos navega sin recargar — ${nombreNav}, ${nombre}`, async () => {
@@ -91,10 +94,10 @@ for (const [nombreNav, nav] of Object.entries(NAVEGADORES)) {
         // 1. Buscador de la página
         await aCatalogo();
         const buscador = page.locator(nav.buscador ?? 'form[role="search"] input[name="q"]:visible').first();
-        await buscador.fill("focus");
+        await buscador.fill(BUSCADO);
         await buscador.press("Enter");
-        await verificar("buscar 'focus'", "q=focus");
-        assert.match(await fichas(page), /focus/, "buscar 'focus' no trajo ningún Focus");
+        await verificar(`buscar '${BUSCADO}'`, `q=${BUSCADO}`);
+        assert.match(await fichas(page), new RegExp(BUSCADO), `buscar '${BUSCADO}' no trajo ninguno`);
 
         // 1b. Lupa del header (tanda 50) desde otra página (en /autos la lupa
         // sólo lleva el foco al buscador de la página).
@@ -104,9 +107,9 @@ for (const [nombreNav, nav] of Object.entries(NAVEGADORES)) {
         assert.ok(await lupa.count(), "no se ve la lupa del header en /contacto");
         await lupa.click();
         const enHeader = page.locator('details[open] input[name="q"]').first();
-        await enHeader.fill("focus");
+        await enHeader.fill(BUSCADO);
         await enHeader.press("Enter");
-        await verificar("lupa del header 'focus'", "q=focus");
+        await verificar(`lupa del header '${BUSCADO}'`, `q=${BUSCADO}`);
 
         // 2. Orden: mayor precio
         await aCatalogo();
@@ -339,6 +342,16 @@ test("proxy: bloqueo de bots (tanda 46)", async () => {
   assert.equal(await pedir("/autos?q=focus", PERSONA), 200, "una persona no se bloquea");
   assert.equal(await pedir("/motos?cc=300-599", META), 403, "bot en /motos con filtros: 403");
   assert.equal(await pedir("/motos", META), 200, "bot en /motos sin query: abierto");
+});
+
+test("proxy: tope de combinaciones de filtros por IP (23-dic)", async () => {
+  const ip = `203.0.113.${1 + Math.floor(Math.random() * 250)}`;
+  const pedir = (ruta) => fetch(`${BASE}${ruta}`, { headers: { "x-real-ip": ip, "user-agent": "Mozilla/5.0" } }).then(async (r) => (await r.arrayBuffer(), r.status));
+  const estados = [];
+  for (let i = 0; i < 45; i++) estados.push(await pedir(`/autos?km_max=${100000 + i}`));
+  assert.deepEqual([...new Set(estados.slice(0, 40))], [200]);
+  assert.deepEqual([...new Set(estados.slice(40))], [429]);
+  assert.equal(await pedir("/autos"), 200, "el catálogo sin filtros nunca se frena");
 });
 
 test("proxy: cookies de pauta en la llegada por anuncio", async () => {
