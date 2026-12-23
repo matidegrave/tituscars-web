@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { demasiadas, dentroDelLimite, ipDe } from "@/lib/rate-limit";
 import { COOKIE_EQUIPO, UN_ANIO_S, valorEquipo } from "@/lib/equipo";
 import {
   COOKIE_ANUNCIO,
@@ -243,8 +244,10 @@ function esRutaPropia(pathname: string): boolean {
 // todos (tanda 46b): los genéricos («bot», «crawler», «spider») más los que se
 // vieron o se esperan por nombre.
 const BOTS = [
-  "meta-externalads",
+  "meta-external",
+  "meta-webindexer",
   "facebookexternalhit",
+  "facebookcatalog",
   "bot",
   "crawler",
   "spider",
@@ -254,7 +257,28 @@ const BOTS = [
   "gptbot",
   "claudebot",
   "amazonbot",
+  "python-requests",
+  "scrapy",
 ];
+
+// LA TERCERA PUERTA (23-dic-2026): un robot que no dice que lo es. Recorrió
+// 85.000 combinaciones en 80 minutos y volvió a tirar la base de gestión. Ya no
+// puede (los filtros se resuelven en memoria, lib/filtrar-stock.ts), pero cada
+// página igual se cobra: pasado este ritmo por IP, 429. Una persona cambiando
+// filtros no llega ni cerca. La cuenta es por instancia (lib/rate-limit.ts).
+const FILTROS_POR_MINUTO = 40;
+
+function frenarFiltros(request: NextRequest): Response | null {
+  const { pathname, search } = request.nextUrl;
+  if ((pathname !== "/autos" && pathname !== "/motos") || search.length <= 1) return null;
+  const ip = ipDe(request);
+  // En local (desarrollo y el e2e) todo llega de la misma IP: no se cuenta.
+  if (/^(::1|127\.|::ffff:127\.)/.test(ip)) return null;
+  if (dentroDelLimite(`filtros:${ip}`, FILTROS_POR_MINUTO, 60 * 1000)) return null;
+  // Uno de cada 50, al log: con qué nombre se presenta (nunca la IP).
+  if (Math.random() < 0.02) console.warn("[FILTROS] frenado:", request.headers.get("user-agent") ?? "sin user-agent");
+  return demasiadas();
+}
 
 // ESTOS NO SE BLOQUEAN ACÁ. Los buscadores respetan robots.txt y ahí ya está el
 // `Disallow: /autos?`: frenarlos con un 403 sería pegarle a los únicos crawlers
@@ -382,6 +406,8 @@ async function rutear(request: NextRequest): Promise<Response> {
   // 0. Los crawlers, afuera antes que nada (tandas 46 y 46b).
   const bloqueo = bloquearCrawler(request);
   if (bloqueo) return bloqueo;
+  const freno = frenarFiltros(request);
+  if (freno) return freno;
 
   // 1. *.vercel.app de producción -> tituscars.com
   const host = (request.headers.get("host") ?? "").toLowerCase();

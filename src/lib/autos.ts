@@ -2,8 +2,8 @@ import { unstable_cache } from "next/cache";
 import { cache } from "react";
 import { REVALIDAR_STOCK_S, TAG_STOCK, supabaseStock as supabase } from "@/lib/supabase";
 import type { AutoCatalogo } from "@/lib/types";
-import { CILINDRADA_RANGOS, POR_PAGINA, type Filtros, type Seccion } from "@/lib/filtros";
-import { filtroBusqueda } from "@/lib/busqueda";
+import { compararPorBaja, filtrarStock, pasaFiltros, type AutoStock } from "@/lib/filtrar-stock";
+import type { Filtros, Seccion } from "@/lib/filtros";
 import type { FacetRow } from "@/lib/facets";
 
 const TABLA = "catalogo_publico";
@@ -83,119 +83,46 @@ export interface ResultadoCatalogo {
   total: number;
 }
 
-/**
- * Los filtros del catálogo sobre una consulta a catalogo_publico (sin señados).
- * Lo comparten el listado y el recuento del panel de filtros.
- */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- el builder de supabase-js tiene tipos genéricos muy profundos
-function conFiltros<Q extends { or: any; in: any; gte: any; lte: any; eq: any; not: any }>(query: Q, filtros: Filtros): Q {
-  // Búsqueda flexible sobre la columna `busqueda` (ver lib/busqueda.ts).
-  const busqueda = filtroBusqueda(filtros.q);
-  if (busqueda) query = query.or(busqueda);
+// ─── El stock entero, para filtrar en memoria (lib/filtrar-stock.ts) ─────────
+//
+// Una sola consulta para TODAS las combinaciones de filtros: sale del caché de
+// datos (tag "stock", como el resto) y, además, cada instancia la guarda unos
+// segundos para no leer ese caché en cada visita. El aviso de gestión no llega
+// a esa memoria: un cambio puede tardar hasta VIGENCIA_STOCK_MS en verse en el
+// listado (la ficha, enseguida).
+const VIGENCIA_STOCK_MS = 15 * 1000;
+let stockEnMemoria: { autos: AutoStock[]; hasta: number } | null = null;
+let pidiendoStock: Promise<AutoStock[]> | null = null;
 
-  if (filtros.marca.length > 0) query = query.in("marca", filtros.marca);
-  if (filtros.modelo.length > 0) query = query.in("modelo", filtros.modelo);
-  if (filtros.anioMin) query = query.gte("anio", filtros.anioMin);
-  if (filtros.anioMax) query = query.lte("anio", filtros.anioMax);
-  if (filtros.precioMin) query = query.gte("precio_ars", filtros.precioMin);
-  if (filtros.precioMax) query = query.lte("precio_ars", filtros.precioMax);
-  if (filtros.kmMax) query = query.lte("km", filtros.kmMax);
-  if (filtros.combustible.length > 0) query = query.in("combustible", filtros.combustible);
-  if (filtros.transmision.length > 0) query = query.in("transmision", filtros.transmision);
-  if (filtros.carroceria.length > 0) query = query.in("carroceria", filtros.carroceria);
-  if (filtros.condicion) query = query.eq("condicion", filtros.condicion);
-  if (filtros.baja) query = query.not("precio_anterior", "is", null);
-  // Sección: /autos sin motos, /motos sólo motos. Este segundo or= se suma con
-  // AND al de la búsqueda (PostgREST acepta el parámetro repetido).
-  query = deSeccion(query, filtros.seccion);
-  const cc = filtros.seccion === "motos" ? CILINDRADA_RANGOS.find((r) => r.value === filtros.cc) : undefined;
-  if (cc?.min) query = query.gte("cilindrada", cc.min);
-  if (cc?.max) query = query.lte("cilindrada", cc.max);
-  return query;
+async function getStockCompleto(): Promise<AutoStock[]> {
+  if (stockEnMemoria && stockEnMemoria.hasta > Date.now()) return stockEnMemoria.autos;
+  // Varias visitas a la vez esperan el mismo pedido.
+  pidiendoStock ??= (async () => {
+    try {
+      const { data, error } = await supabase
+        .from(TABLA)
+        .select("*")
+        .neq("estado", "senado")
+        .order("fecha_ingreso", { ascending: false });
+      // Si la base no contesta, sigue lo último que se supo.
+      if (error || !data) return stockEnMemoria?.autos ?? [];
+      const autos = data as AutoStock[];
+      stockEnMemoria = { autos, hasta: Date.now() + VIGENCIA_STOCK_MS };
+      return autos;
+    } finally {
+      pidiendoStock = null;
+    }
+  })();
+  return pidiendoStock;
 }
 
 /** Cuántos autos dan estos filtros (botón "Ver N autos" del panel del celu). */
 export async function contarAutos(filtros: Filtros): Promise<number> {
-  const { count } = await conFiltros(
-    supabase.from(TABLA).select("id", { count: "exact", head: true }).neq("estado", "senado"),
-    filtros
-  );
-  return count ?? 0;
+  return (await getStockCompleto()).filter((a) => pasaFiltros(a, filtros)).length;
 }
 
 export async function getAutosPaginados(filtros: Filtros): Promise<ResultadoCatalogo> {
-  let query = conFiltros(
-    supabase.from(TABLA).select("*", { count: "exact" }).neq("estado", "senado"),
-    filtros
-  );
-
-  const desde = (filtros.page - 1) * POR_PAGINA;
-  const hasta = desde + POR_PAGINA - 1;
-
-  // "Bajaron de precio" (tanda 47d): la baja más reciente primero, con la
-  // MISMA comparación que el carrusel de la home (compararPorBaja). Filtra
-  // primero (la query ya trae los filtros) y ordena acá: se traen todos los que
-  // pasan los filtros (el catálogo es chico) y se pagina en JS.
-  if (filtros.orden === "baja") {
-    const { data } = await query
-      .order("fecha_ingreso", { ascending: false })
-      .order("id", { ascending: true });
-    const autos = [...((data ?? []) as AutoCatalogo[])].sort(compararPorBaja);
-    return { autos: autos.slice(desde, hasta + 1), total: autos.length };
-  }
-
-  switch (filtros.orden) {
-    case "precio_asc":
-      query = query.order("precio_ars", { ascending: true });
-      break;
-    case "precio_desc":
-      query = query.order("precio_ars", { ascending: false });
-      break;
-    case "nuevos":
-      query = query.order("anio", { ascending: false });
-      break;
-    case "km":
-      query = query.order("km", { ascending: true });
-      break;
-    case "salon":
-      // "En salón primero" (tanda 47d): no filtra; 'salon' antes que 'cita'
-      // (desc alfabético) y, dentro de cada grupo, lo último que se subió.
-      query = query
-        .order("disponibilidad", { ascending: false, nullsFirst: false })
-        .order("fecha_ingreso", { ascending: false });
-      break;
-    default:
-      // Por defecto: los impulsados (excepción manual de dirección) primero y,
-      // después, lo último que se subió primero.
-      query = query
-        .order("impulsado", { ascending: false })
-        .order("fecha_ingreso", { ascending: false });
-  }
-
-  // Desempate estable: sin esto, autos con el mismo precio/fecha pueden
-  // repetirse o saltearse entre tandas del scroll infinito.
-  query = query.order("id", { ascending: true });
-
-  const { data, count } = await query.range(desde, hasta);
-
-  return { autos: data ?? [], total: count ?? 0 };
-}
-
-/**
- * EL orden de "Bajaron de precio" (tandas 47 y 47d), uno solo para el
- * carrusel de la home y para /autos?orden=baja: primero los que tienen baja
- * reciente (precio_anterior), de la baja más nueva a la más vieja
- * (precio_bajo_en desc); a igual fecha, el que ingresó último. Después, los
- * que no bajaron, por fecha de ingreso.
- */
-export function compararPorBaja(a: AutoCatalogo, b: AutoCatalogo): number {
-  const bajaA = a.precio_anterior != null, bajaB = b.precio_anterior != null;
-  if (bajaA !== bajaB) return bajaA ? -1 : 1;
-  if (bajaA) {
-    const porFecha = (b.precio_bajo_en ?? "").localeCompare(a.precio_bajo_en ?? "");
-    if (porFecha !== 0) return porFecha;
-  }
-  return (b.fecha_ingreso ?? "").localeCompare(a.fecha_ingreso ?? "");
+  return filtrarStock(await getStockCompleto(), filtros);
 }
 
 /** Autos (sin motos) con baja de precio reciente, la baja más reciente primero (home, tanda 47). */
