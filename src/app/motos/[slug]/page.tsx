@@ -4,7 +4,7 @@ import { PaginaFicha, metadataFicha, paramsFicha } from "@/components/ficha/pagi
 // Ficha de una moto (WEB-MOTOS2): la misma página que /autos/[slug]
 // (components/ficha/pagina-ficha.tsx). Un auto pedido acá va a /autos/<slug>.
 // = REVALIDAR_STOCK_S (lib/supabase.ts)
-export const revalidate = 600;
+export const revalidate = 3600;
 export const dynamicParams = true;
 
 export function generateStaticParams(): Promise<{ slug: string }[]> {

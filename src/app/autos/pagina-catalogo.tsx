@@ -21,6 +21,7 @@ import {
   getAnios,
   getAutosPaginados,
   getFacetsBase,
+  getStock,
   getUltimosIngresos,
 } from "@/lib/autos";
 import { SinResultados } from "@/components/catalogo/sin-resultados";
@@ -96,12 +97,22 @@ export async function PaginaCatalogo({ sp, seccion }: { sp: SearchParamsCatalogo
     }
   }
 
+  // La base no contesta y no hay stock guardado (auditoría 24-dic): un aviso
+  // en la página, renderizado en el servidor (anda sin JS), en vez de una
+  // pantalla en blanco o una espera de minutos. Con el stock en memoria, todo
+  // lo de abajo ya no vuelve a la base.
+  try {
+    await getStock("rapida");
+  } catch {
+    return <CatalogoNoDisponible motos={motos} />;
+  }
+
   const claveFiltros = filtrosAParams(filtros).toString();
 
   const [facetRows, anios, resultado] = await Promise.all([
-    getFacetsBase(filtros.seccion),
-    getAnios(filtros.seccion),
-    getAutosPaginados(filtros).then(async (r) => ({ ...r, autos: await conColores(r.autos) })),
+    getFacetsBase(filtros.seccion, "rapida"),
+    getAnios(filtros.seccion, "rapida"),
+    getAutosPaginados(filtros, "rapida").then(async (r) => ({ ...r, autos: await conColores(r.autos) })),
   ]);
 
   const { marcas, hayTransmision, hayCarroceria } = calcularFacets(facetRows);
@@ -142,12 +153,12 @@ export async function PaginaCatalogo({ sp, seccion }: { sp: SearchParamsCatalogo
     const marca = marcas.find((m) => compacto.includes(normalizar(m.marca).replace(/ /g, "")));
     const carroceria = motos ? null : carroceriaParecida(filtros.q);
     const buscarParecidos = (f: Partial<Filtros>) =>
-      getAutosPaginados({ ...filtrosVacios(filtros.seccion), ...f }).then((r) => conColores(r.autos.slice(0, 8)));
+      getAutosPaginados({ ...filtrosVacios(filtros.seccion), ...f }, "rapida").then((r) => conColores(r.autos.slice(0, 8)));
     const parecidos = marca
       ? await buscarParecidos({ marca: [marca.marca] })
       : carroceria
         ? await buscarParecidos({ carroceria: [carroceria] })
-        : await getUltimosIngresos(8, filtros.seccion).then(conColores);
+        : await getUltimosIngresos(8, filtros.seccion, "rapida").then(conColores);
     sinResultados = {
       sugerencia: correccion
         ? { texto: correccion.texto, href: urlCatalogo({ ...filtros, q: correccion.texto }) }
@@ -245,6 +256,26 @@ export async function PaginaCatalogo({ sp, seccion }: { sp: SearchParamsCatalogo
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+function CatalogoNoDisponible({ motos }: { motos: boolean }) {
+  return (
+    <div className="mx-auto flex max-w-lg flex-col items-center px-4 py-24 text-center">
+      <h1 className="text-2xl font-bold tracking-tight">
+        No pudimos cargar {motos ? "las motos" : "el catálogo"}
+      </h1>
+      <p className="mt-3 text-muted-foreground">
+        Es un problema momentáneo de nuestro lado. Probá de nuevo en unos segundos o escribinos por WhatsApp.
+      </p>
+      {/* Link común: recarga de verdad, con o sin JavaScript. */}
+      <a
+        href={motos ? "/motos" : "/autos"}
+        className="mt-6 inline-flex h-11 items-center rounded-lg bg-primary px-5 font-medium text-primary-foreground"
+      >
+        Reintentar
+      </a>
     </div>
   );
 }

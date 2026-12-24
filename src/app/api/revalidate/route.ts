@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { revalidateTag } from "next/cache";
 import { TAG_STOCK } from "@/lib/supabase";
+import { olvidarStockEnMemoria } from "@/lib/autos";
 
 // Aviso de la base de gestión cuando cambia algo visible de un auto (precio,
 // estado, datos, fotos, alta, baja…): POST con el header x-revalidate-secret
@@ -34,6 +35,7 @@ export async function POST(request: Request) {
   }
 
   revalidateTag(TAG_STOCK, { expire: 0 });
+  olvidarStockEnMemoria();
   console.log("[REVALIDATE] stock", detalle);
   return Response.json({ ok: true });
 }

@@ -149,6 +149,8 @@ async function slugsVigentes(forzar: boolean): Promise<AutoSlug[] | null> {
     const res = await fetch(url, {
       headers: { apikey: clave, Authorization: `Bearer ${clave}` },
       cache: "no-store",
+      // Con la base trabada, la ficha no espera: sigue sin la lista (abajo).
+      signal: AbortSignal.timeout(3000),
     });
     if (!res.ok) return null;
     const autos = (await res.json()) as AutoSlug[];

@@ -199,6 +199,12 @@ export function track(tipo: TipoEvento, datos: DatosEvento = {}) {
     if (typeof window === "undefined") return;
     // Visitas del equipo: ni Pixel ni /api/track (web_eventos / CAPI).
     if (esEquipoCliente()) return;
+    // Navegador manejado por un programa (Playwright, Puppeteer, Selenium):
+    // no mide (auditoría 24-dic: un robot con user-agent de Chrome común
+    // recorría combinaciones de filtros y llenaba web_eventos de sesiones de
+    // compu de un solo evento, que bajaban la conversión de compu y
+    // inflaban las visitas de los informes).
+    if (navigator.webdriver) return;
     const eventId = uuid();
     const s = sesion();
 

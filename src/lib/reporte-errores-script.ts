@@ -20,6 +20,8 @@ export const SCRIPT_REPORTE_ERRORES = `(function () {
   function enviar(datos) {
     try {
       if (enviados >= MAXIMO) return;
+      // Navegador manejado por un programa (robots): sus errores no son nuestros.
+      if (navigator.webdriver) return;
       enviados++;
       datos.ua = cortar(navigator.userAgent);
       datos.url = cortar(location.href);

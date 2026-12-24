@@ -30,7 +30,7 @@ const MAXIMO_BYTES = 8 * 1024;
 //
 // Responde 204 como siempre —un bot no tiene que enterarse de nada— pero sin
 // tocar la base ni mandarle el evento a Meta.
-const BOTS = ["bot", "crawler", "spider", "meta-external", "facebookexternalhit"];
+const BOTS = ["bot", "crawler", "spider", "meta-external", "facebookexternalhit", "headless"];
 
 function esBot(request: Request): boolean {
   const ua = (request.headers.get("user-agent") ?? "").toLowerCase();

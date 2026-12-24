@@ -23,6 +23,10 @@ import { TrackAlMontar } from "@/components/tracking/track-al-montar";
 import { AvisoHorario } from "@/components/aviso-horario";
 import { navegadorDeApp } from "@/lib/whatsapp-apps";
 
+// Tope de la función (auditoría 24-dic): con la base trabada, el 21-dic estas
+// páginas colgaban hasta los 300 s. Las lecturas cortan a los 6 s (lib/autos.ts).
+export const maxDuration = 20;
+
 // /links: la página de la bio de Instagram y TikTok (reemplaza al Linktree).
 // Sin el marco del sitio (layout: OcultarEn), links <a> puros (anda sin JS) y
 // fuera de Google: noindex y fuera del sitemap. Logos de marca como SVG inline.

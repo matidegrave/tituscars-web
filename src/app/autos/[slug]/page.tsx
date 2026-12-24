@@ -4,8 +4,8 @@ import { PaginaFicha, metadataFicha, paramsFicha } from "@/components/ficha/pagi
 // Ficha de un auto. La página es compartida con /motos/[slug]
 // (components/ficha/pagina-ficha.tsx); una moto pedida acá va con 301 a
 // /motos/<slug> (proxy) o, de respaldo, con 308 (la página).
-// = REVALIDAR_STOCK_S (lib/supabase.ts): subir a 3600 cuando gestión confirme revalidate en alta/baja/vendido/precio/fotos/reservado
-export const revalidate = 600;
+// = REVALIDAR_STOCK_S (lib/supabase.ts)
+export const revalidate = 3600;
 export const dynamicParams = true;
 
 export function generateStaticParams(): Promise<{ slug: string }[]> {
