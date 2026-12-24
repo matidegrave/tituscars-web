@@ -16,12 +16,13 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
 export const TAG_STOCK = "stock";
 
 /**
- * Respaldo por si un aviso no llega. Es 600 s (10 min) como red de seguridad
- * mientras verificamos que gestión avisa en todos los casos. Las páginas ISR
- * tienen el mismo valor en su `revalidate` (tiene que ser un literal).
+ * Respaldo por si un aviso no llega: 3600 s (1 h). Desde el 24-dic-2026 gestión
+ * avisa en el momento (triggers -> web_revalidar, "auto nuevo" / "auto
+ * actualizado" en los logs de /api/revalidate), así que la hora es sólo la red
+ * de seguridad. Las páginas ISR tienen el mismo valor en su `revalidate`
+ * (tiene que ser un literal).
  */
-// subir a 3600 cuando gestión confirme revalidate en alta/baja/vendido/precio/fotos/reservado
-export const REVALIDAR_STOCK_S = 600;
+export const REVALIDAR_STOCK_S = 3600;
 
 // Lecturas (GET/HEAD) al caché de datos de Next con el tag "stock"; lo demás
 // (rpc, escrituras) pasa directo.

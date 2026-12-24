@@ -3,6 +3,10 @@ import { SITE_URL } from "@/lib/config";
 import type { SearchParamsCatalogo } from "@/lib/filtros";
 import { PaginaCatalogo } from "@/app/autos/pagina-catalogo";
 
+// Tope de la función (auditoría 24-dic): con la base trabada, el 21-dic estas
+// páginas colgaban hasta los 300 s. Las lecturas cortan a los 6 s (lib/autos.ts).
+export const maxDuration = 20;
+
 // /motos (WEB-MOTOS1): el mismo catálogo que /autos, recortado a
 // carroceria = 'moto', con sus propios filtros (cilindrada; sin carrocería,
 // combustible ni transmisión). DINÁMICA por lo mismo que /autos (ver

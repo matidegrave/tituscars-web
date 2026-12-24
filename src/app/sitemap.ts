@@ -47,7 +47,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   // Páginas /usados/... (tanda 42): sólo las que tienen 2 autos o más, con la
   // fecha del auto más reciente de cada una.
-  const usados: MetadataRoute.Sitemap = paginasConStock(await getResumenStock())
+  const usados: MetadataRoute.Sitemap = paginasConStock(await getResumenStock("isr"))
     .filter((p) => p.cantidad >= MINIMO_INDEXABLE)
     .map((p) => ({
       url: `${SITE_URL}${hrefPagina(p.pagina)}`,

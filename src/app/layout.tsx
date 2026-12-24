@@ -7,6 +7,7 @@ import { ResenasBanner } from "@/components/resenas-banner";
 import { WhatsappFloatingButton } from "@/components/whatsapp-floating-button";
 import { OcultarEn } from "@/components/ocultar-en";
 import { VersionGuard } from "@/components/version-guard";
+import { MarcaHidratado } from "@/components/marca-hidratado";
 import { MetaPixel } from "@/components/tracking/meta-pixel";
 import { ModoEquipo } from "@/components/modo-equipo";
 import { WhatsappEnApps } from "@/components/whatsapp-en-apps";
@@ -86,6 +87,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             <SiteHeader />
           </OcultarEn>
           <main className="flex-1">{children}</main>
+          <MarcaHidratado />
           <OcultarEn rutas={RUTAS_SIN_MARCO}>
             <ResenasBanner />
             <SiteFooter />

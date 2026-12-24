@@ -7,8 +7,8 @@ import { FichaNoDisponible } from "@/components/ficha/no-disponible";
 // /autos/<slug>); entrar directo redirige a /autos (paso 5 del proxy).
 // ISR: se genera en la primera visita y queda en caché hasta el próximo aviso
 // de gestión (tag "stock") o 10 min de respaldo.
-// = REVALIDAR_STOCK_S (lib/supabase.ts): subir a 3600 cuando gestión confirme revalidate en alta/baja/vendido/precio/fotos/reservado
-export const revalidate = 600;
+// = REVALIDAR_STOCK_S (lib/supabase.ts)
+export const revalidate = 3600;
 
 export function generateStaticParams(): { slug: string }[] {
   return [];

@@ -36,17 +36,17 @@ import type { AutoCatalogo } from "@/lib/types";
 // usadas córdoba", "autos usados hasta 15 millones córdoba". Ver lib/usados.ts.
 // Con menos de 2 autos: noindex, parecidos y aviso (nunca 404).
 
-// = REVALIDAR_STOCK_S (lib/supabase.ts): subir a 3600 cuando gestión confirme revalidate en alta/baja/vendido/precio/fotos/reservado
-export const revalidate = 600;
+// = REVALIDAR_STOCK_S (lib/supabase.ts)
+export const revalidate = 3600;
 
 // ISR: cada página se genera en su primera visita y queda en caché hasta el
-// próximo aviso de gestión (tag "stock") o 10 min de respaldo.
+// próximo aviso de gestión (tag "stock") o 1 h de respaldo.
 export function generateStaticParams(): { slug: string }[] {
   return [];
 }
 
 async function cargar(slug: string) {
-  const resumen = await getResumenStock();
+  const resumen = await getResumenStock("isr");
   const pagina = resolverPagina(slug, [
     ...new Set(resumen.map((a) => a.marca)),
   ]);
