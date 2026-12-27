@@ -27,12 +27,16 @@ const TABLA = "catalogo_publico";
 //   VIGENCIA_MEMORIA_MS. La usan las rutas dinámicas (/autos, /motos y sus
 //   APIs, el footer), las que puede martillar un robot: la base recibe a lo
 //   sumo una consulta por instancia por minuto, retenga o no el caché de
-//   datos. Un cambio en gestión tarda hasta un minuto en verse en el listado;
-//   la ficha, en el momento.
+//   datos. Un cambio en gestión tarda hasta un minuto en verse en el listado
+//   (menos si el aviso cae en el mismo proceso: ver `mem`); la ficha, en el
+//   momento.
 //
 // En las dos: timeout de TIMEOUT_MS y, si la base falla, lo último que se supo
-// (stale-if-error). Si no hay nada guardado, la página da error (de una
-// estática Next sigue sirviendo la versión anterior) en vez de quedar colgada.
+// (stale-if-error), sin volver a esperar el timeout por ESPERA_TRAS_FALLA_MS.
+// Si no hay nada guardado, la página da error en vez de quedar colgada. Ojo:
+// de una estática que venció por un aviso de gestión Next NO sirve la versión
+// anterior, da 500 (medido el 27-dic-2026). Por eso el aviso VENCE la memoria
+// en vez de borrarla: tiene que seguir ahí para cuando la base no contesta.
 //
 // Los señados no se muestran en la web (ni catálogo, ni home, ni ficha, ni
 // sitemap): la consulta los excluye con .neq("estado", "senado").
@@ -42,11 +46,25 @@ const VIGENCIA_MEMORIA_MS = 60 * 1000;
 
 export type Fuente = "isr" | "rapida";
 
-let memoria: { autos: AutoStock[]; leido: number } | null = null;
-let pidiendo: Promise<AutoStock[]> | null = null;
+// La memoria vive en globalThis, no en una variable del módulo: Next arma una
+// copia de este archivo por cada ruta (la de /api/revalidate no es la de
+// /autos), así que con una variable suelta el aviso de gestión tocaba SU
+// copia y el listado seguía con la vieja hasta vencer el minuto (medido el
+// 24-dic-2026). Así, todas las rutas del mismo proceso comparten una sola.
+type Memoria = {
+  datos: { autos: AutoStock[]; leido: number } | null;
+  pidiendo: Promise<AutoStock[]> | null;
+  /** Cuándo falló la base por última vez (0 = nunca). */
+  fallaEn: number;
+};
+const raiz = globalThis as typeof globalThis & { __titusStock?: Memoria };
+const mem: Memoria = (raiz.__titusStock ??= { datos: null, pidiendo: null, fallaEn: 0 });
+
+/** Con la base sin contestar no se vuelve a esperar el timeout en cada lectura. */
+const ESPERA_TRAS_FALLA_MS = 15 * 1000;
 
 function recordar(autos: AutoStock[]): AutoStock[] {
-  memoria = { autos, leido: Date.now() };
+  mem.datos = { autos, leido: Date.now() };
   return autos;
 }
 
@@ -70,32 +88,66 @@ const stockCacheado = unstable_cache(leerStock, ["stock-completo-v1"], {
 
 function siFalla(e: unknown): AutoStock[] {
   console.error("[STOCK] la base no contestó:", e instanceof Error ? e.message : e);
-  if (memoria) return memoria.autos;
+  mem.fallaEn = Date.now();
+  if (mem.datos) return mem.datos.autos;
   throw e;
 }
 
+/**
+ * La base acaba de fallar: por ESPERA_TRAS_FALLA_MS no se la vuelve a consultar.
+ * Una ficha lee el stock más de una vez (metadata, auto, similares) y cada
+ * lectura esperaba su propio timeout (12 s medidos). Sigue lo último que se
+ * supo o, si no hay nada, el error sale enseguida. Null = consultar normalmente.
+ */
+function trasUnaFalla(): Promise<AutoStock[]> | null {
+  if (Date.now() - mem.fallaEn >= ESPERA_TRAS_FALLA_MS) return null;
+  return mem.datos
+    ? Promise.resolve(mem.datos.autos)
+    : Promise.reject(new Error("catalogo_publico: la base no contestó hace instantes"));
+}
+
+// Una página estática armada con stock viejo (la base no contestó) quedaba
+// guardada como buena hasta el próximo aviso de gestión o 1 h: un auto dado de
+// baja justo en ese momento seguía con su ficha (medido el 27-dic-2026). Leer
+// esto durante el armado le baja la vigencia a ESA página a PAGINA_VIEJA_S: en
+// Next vale el revalidate más corto de todo lo que la página leyó.
+const PAGINA_VIEJA_S = 60;
+const marcarPaginaVieja = unstable_cache(async () => Date.now(), ["stock-viejo-v1"], {
+  revalidate: PAGINA_VIEJA_S,
+});
+
+async function conStockViejo(autos: AutoStock[] | Promise<AutoStock[]>): Promise<AutoStock[]> {
+  const viejo = await autos;
+  try {
+    await marcarPaginaVieja();
+  } catch {
+    // Sin la marca la página dura lo de siempre; el stock viejo sale igual.
+  }
+  return viejo;
+}
+
 async function stockIsr(): Promise<AutoStock[]> {
+  const espera = trasUnaFalla();
+  if (espera) return conStockViejo(espera);
   try {
     return recordar(await stockCacheado());
   } catch (e) {
-    return siFalla(e);
+    return conStockViejo(siFalla(e));
   }
 }
 
 function stockRapido(): Promise<AutoStock[]> {
-  if (memoria && Date.now() - memoria.leido < VIGENCIA_MEMORIA_MS) return Promise.resolve(memoria.autos);
+  if (mem.datos && Date.now() - mem.datos.leido < VIGENCIA_MEMORIA_MS) return Promise.resolve(mem.datos.autos);
+  // Con la base caída no se reintenta en cada visita.
+  const espera = trasUnaFalla();
+  if (espera) return espera;
   // Varias visitas a la vez esperan el mismo pedido.
-  pidiendo ??= stockCacheado()
-    .then(recordar, (e) => {
-      const autos = siFalla(e);
-      // Con la base caída no se reintenta en cada visita: otro intento en 15 s.
-      memoria = { autos, leido: Date.now() - VIGENCIA_MEMORIA_MS + 15 * 1000 };
-      return autos;
-    })
+  mem.pidiendo ??= stockCacheado()
+    .then(recordar, siFalla)
     .finally(() => {
-      pidiendo = null;
+      mem.pidiendo = null;
     });
-  return pidiendo;
+  return mem.pidiendo;
 }
 
 /** El stock entero (sin señados), más nuevos primero. */
@@ -103,9 +155,16 @@ export function getStock(fuente: Fuente = "isr"): Promise<AutoStock[]> {
   return fuente === "rapida" ? stockRapido() : stockIsr();
 }
 
-/** El aviso de gestión llega a UNA instancia: al menos esa no espera el minuto. */
-export function olvidarStockEnMemoria(): void {
-  memoria = null;
+/**
+ * El aviso de gestión llega a UN proceso: en ése, el listado no espera el
+ * minuto (la memoria es una sola para todas sus rutas, ver `mem`). Los demás
+ * procesos siguen con la suya hasta que vence. La memoria se VENCE, no se
+ * borra: la próxima lectura va a la base y, si la base no contesta, sigue lo
+ * último que se supo.
+ */
+export function vencerStockEnMemoria(): void {
+  if (mem.datos) mem.datos.leido = 0;
+  mem.fallaEn = 0;
 }
 
 // Autos y motos (WEB-MOTOS1): /autos y los carruseles de autos de la home

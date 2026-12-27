@@ -121,7 +121,11 @@ function redireccion(request: NextRequest, pathname: string): NextResponse | nul
 //   un not-found hace dinámicas TODAS las páginas.
 
 const RUTA_NO_DISPONIBLE = "/ficha-no-disponible";
-const VIGENCIA_MS = 60 * 1000;
+const VIGENCIA_MS = 5 * 60 * 1000;
+/** Un slug que no está vuelve a consultar la base sólo si la lista tiene más de esto. */
+const RELEER_SI_FALTA_MS = 5 * 1000;
+/** Con la base sin contestar no se reintenta (ni se esperan los 3 s) en cada ficha. */
+const ESPERA_TRAS_FALLA_MS = 15 * 1000;
 
 type AutoSlug = { id: string; slug: string; carroceria: string | null };
 
@@ -130,35 +134,59 @@ function seccionDe(a: AutoSlug): "autos" | "motos" {
   return a.carroceria === "moto" ? "motos" : "autos";
 }
 
-// Lista de slugs vigentes en memoria por 60 s, para no sumar una consulta en
+// Lista de slugs vigentes en memoria por 5 min, para no sumar una consulta en
 // cada visita. Si un slug no está, se vuelve a consultar antes de decidir (un
-// auto recién publicado no puede dar 404).
+// auto recién publicado no puede dar 404), PERO como mucho una vez cada
+// RELEER_SI_FALTA_MS: hasta el 27-dic-2026 cada pedido a una ficha inexistente
+// era una consulta a la base (medido: 40 pedidos, 40 consultas), o sea que
+// cualquiera que recorriera /autos/<lo-que-sea> le pegaba a la base de gestión
+// sin tope. El 26-dic esta lista eran 1.467 de las 1.489 consultas de la web.
+// Ahora son, por instancia, a lo sumo una cada 5 s. El costo: un auto publicado
+// hace menos de 5 s puede dar "no disponible" si justo antes se pidió otro slug
+// que no está.
 // El aviso de gestión (/api/revalidate, tag "stock") NO limpia esta lista: vive
-// en la memoria de cada instancia del proxy y revalidateTag no llega acá. No
+// en la memoria de cada instancia del proxy y revalidateTag no llega acá (y en
+// el proxy fetch no cachea: next.tags y next.revalidate no tienen efecto). No
 // hace falta para un auto nuevo ni para un slug cambiado (un slug que no está
 // fuerza la consulta; el viejo lo redirige la ficha). Un auto que se baja
-// puede seguir en la lista hasta 60 s: en ese rato la ficha, ya regenerada por
+// puede seguir en la lista hasta 5 min: en ese rato la ficha, ya regenerada por
 // el aviso, da el "ya no está disponible" de autos/[slug]/not-found.tsx.
-let cache: { autos: AutoSlug[]; hasta: number } | null = null;
+let cache: { autos: AutoSlug[]; leido: number } | null = null;
+let pidiendo: Promise<AutoSlug[] | null> | null = null;
+let fallaEn = 0;
 
-async function slugsVigentes(forzar: boolean): Promise<AutoSlug[] | null> {
-  if (!forzar && cache && cache.hasta > Date.now()) return cache.autos;
+/** Null = no hay lista (base caída y nada guardado): la página resuelve sola. */
+async function leerSlugs(): Promise<AutoSlug[] | null> {
   try {
     const url = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/catalogo_publico?select=id,slug,carroceria&estado=neq.senado`;
     const clave = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
     const res = await fetch(url, {
       headers: { apikey: clave, Authorization: `Bearer ${clave}` },
       cache: "no-store",
-      // Con la base trabada, la ficha no espera: sigue sin la lista (abajo).
+      // Con la base trabada, la ficha no espera: sigue con lo último que se supo.
       signal: AbortSignal.timeout(3000),
     });
-    if (!res.ok) return null;
+    if (!res.ok) throw new Error(String(res.status));
     const autos = (await res.json()) as AutoSlug[];
-    cache = { autos, hasta: Date.now() + VIGENCIA_MS };
+    cache = { autos, leido: Date.now() };
     return autos;
   } catch {
-    return null;
+    fallaEn = Date.now();
+    return cache?.autos ?? null;
   }
+}
+
+function slugsVigentes(forzar: boolean): Promise<AutoSlug[] | null> {
+  const ahora = Date.now();
+  if (cache && ahora - cache.leido < (forzar ? RELEER_SI_FALTA_MS : VIGENCIA_MS)) {
+    return Promise.resolve(cache.autos);
+  }
+  if (ahora - fallaEn < ESPERA_TRAS_FALLA_MS) return Promise.resolve(cache?.autos ?? null);
+  // Varios pedidos a la vez esperan la misma consulta.
+  pidiendo ??= leerSlugs().finally(() => {
+    pidiendo = null;
+  });
+  return pidiendo;
 }
 
 async function resolverFicha(
