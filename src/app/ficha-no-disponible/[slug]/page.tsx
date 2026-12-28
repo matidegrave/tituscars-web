@@ -6,9 +6,12 @@ import { FichaNoDisponible } from "@/components/ficha/no-disponible";
 // /autos/<slug viejo> acá con status 404 (el navegador sigue viendo
 // /autos/<slug>); entrar directo redirige a /autos (paso 5 del proxy).
 // ISR: se genera en la primera visita y queda en caché hasta el próximo aviso
-// de gestión (tag "stock") o 10 min de respaldo.
+// de gestión (tag "stock") o 1 h de respaldo.
 // = REVALIDAR_STOCK_S (lib/supabase.ts)
 export const revalidate = 3600;
+// Tope de la función (tanda chica, 27-dic); el default son 300 s. Peor caso:
+// 6 s del stock (lib/autos.ts) + 8 s de los colores de los parecidos = 14 s.
+export const maxDuration = 20;
 
 export function generateStaticParams(): { slug: string }[] {
   return [];

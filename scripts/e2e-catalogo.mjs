@@ -261,6 +261,9 @@ test("POST /api/revalidate: secreto y regeneración de la ficha", async (t) => {
   assert.equal((await post({ "x-revalidate-secret": secreto })).status, 200, "secreto correcto: 200");
   assert.notEqual(await cache(), "HIT", `${ficha}: después del aviso sigue el HTML viejo`);
   assert.equal(await cache(), "HIT", `${ficha}: no volvió al caché después de regenerarse`);
+  // El aviso también vacía el stock en memoria del listado (lib/autos.ts): /autos
+  // lo vuelve a leer y tiene que seguir listando.
+  assert.match(await (await fetch(`${BASE}/autos`)).text(), /href="\/autos\/[^"?#]+"/, "/autos quedó sin fichas después del aviso");
 });
 
 // ─── Seguridad (16-oct) ─────────────────────────────────────────────────────
@@ -382,6 +385,26 @@ test("proxy: ficha que no existe da 404 y /autos no se cachea", async () => {
   const a = await fetch(`${BASE}/autos?q=focus`);
   assert.notEqual(a.headers.get("x-nextjs-cache"), "HIT", "/autos?q=… no puede salir del caché de páginas");
   assert.match(a.headers.get("cache-control") ?? "", /no-store|private|max-age=0/, "/autos: sin caché compartida");
+});
+
+// Tanda chica (27-dic): una ficha que no está ya no consulta la base en cada
+// pedido (como mucho una vez cada 5 s por instancia; antes, una por pedido). Lo
+// que se ve desde afuera: una tanda de fichas inexistentes sigue dando el 404
+// de "no disponible" y, justo después, una ficha real y el listado andan igual.
+test("proxy: una tanda de fichas inexistentes no rompe las fichas reales", async () => {
+  const tanda = await Promise.all(
+    Array.from({ length: 24 }, (_, i) =>
+      fetch(`${BASE}/${i % 2 ? "motos" : "autos"}/no-existe-tanda-${i}-2001-zzzzz${i % 10}`, { redirect: "manual" })
+    )
+  );
+  tanda.forEach((r, i) => assert.equal(r.status, 404, `ficha inexistente N.º ${i}: ${r.status}`));
+  const ficha = await unaFicha();
+  assert.equal((await fetch(`${BASE}${ficha}`, { redirect: "manual" })).status, 200, `${ficha}: la ficha real dejó de andar`);
+  // La misma ficha inexistente, repetida: siempre 404, nunca un error.
+  for (let i = 0; i < 3; i++) {
+    const r = await fetch(`${BASE}/autos/no-existe-este-auto-2001-zzzzzz`, { redirect: "manual" });
+    assert.equal(r.status, 404, "ficha inexistente repetida: 404");
+  }
 });
 
 // ─── /informe/[token]: informe al consignante (Bloque 3 de gestión) ──────────

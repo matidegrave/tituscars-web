@@ -6,6 +6,11 @@ import { PaginaFicha, metadataFicha, paramsFicha } from "@/components/ficha/pagi
 // = REVALIDAR_STOCK_S (lib/supabase.ts)
 export const revalidate = 3600;
 export const dynamicParams = true;
+// Tope de la función (tanda chica, 27-dic): con la base trabada justo después de
+// un aviso de gestión, regenerar una ficha tardó 12 s; el default son 300 s.
+// Peor caso hoy: 6 s del stock (lib/autos.ts, una sola vez) + 8 s de los colores
+// de los parecidos + 8 s de los de las fotos (lib/color-foto.ts) = 22 s.
+export const maxDuration = 30;
 
 export function generateStaticParams(): Promise<{ slug: string }[]> {
   return paramsFicha("motos");
